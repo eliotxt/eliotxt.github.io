@@ -135,6 +135,9 @@ body{background:var(--papel);isolation:isolate}
 .sonido{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));width:50px;height:50px;padding:12px;border:0;border-radius:50%;background:#050308;color:#ffb52e;box-shadow:0 0 0 1px #ffffff40,0 0 22px -2px #ffb52e;cursor:pointer}
 .sonido svg{display:block}.sonido .tache,.sonido[aria-pressed="false"] .ondas{display:none}.sonido[aria-pressed="false"] .tache{display:block}
 .sonido[aria-pressed="false"]{color:#bdb4cd;box-shadow:0 0 0 1px #ffffff40}
+.sonido svg{width:26px;height:26px;flex:none}.sonido span{display:none}
+.sonido.falta{display:flex;align-items:center;gap:8px;width:auto;padding:12px 18px 12px 14px;border-radius:25px;color:#ffb52e;box-shadow:0 0 0 1px #ffffff40,0 0 22px -2px #ffb52e}
+.sonido.falta span{display:block;font:600 15px/1 Figtree,sans-serif;white-space:nowrap}
 .yo{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 </style>
 </head>
@@ -161,7 +164,7 @@ body{background:var(--papel);isolation:isolate}
   </div>
 </section>
 </main>
-<button class="sonido" type="button" aria-label="Sonido de llegada" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" d="M4 9.500h3.500L12 5.500v13l-4.500-4H4Z"/><path class="ondas" d="M15.500 9a4.200 4.200 0 0 1 0 6M18.300 6.500a8 8 0 0 1 0 11"/><path class="tache" d="m16 9.500 5 5m0-5-5 5"/></svg></button>
+<button class="sonido falta" type="button" aria-label="Activar sonido" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" d="M4 9.500h3.500L12 5.500v13l-4.500-4H4Z"/><path class="ondas" d="M15.500 9a4.200 4.200 0 0 1 0 6M18.300 6.500a8 8 0 0 1 0 11"/><path class="tache" d="m16 9.500 5 5m0-5-5 5"/></svg><span>Activar sonido</span></button>
 <script>"use strict";
 // Letrero de puntos: letras de 5x7, una cifra por renglón (bits de izquierda a derecha).
 const L={A:[14,17,17,31,17,17,17],B:[30,17,17,30,17,17,30],C:[14,17,16,16,16,17,14],D:[30,17,17,17,17,17,30],E:[31,16,16,30,16,16,31],F:[31,16,16,30,16,16,16],G:[14,17,16,23,17,17,15],H:[17,17,17,31,17,17,17],I:[14,4,4,4,4,4,14],J:[7,2,2,2,2,18,12],K:[17,18,20,24,20,18,17],L:[16,16,16,16,16,16,31],M:[17,27,21,21,17,17,17],N:[17,25,21,19,17,17,17],O:[14,17,17,17,17,17,14],P:[30,17,17,30,16,16,16],Q:[14,17,17,17,21,18,13],R:[30,17,17,30,20,18,17],S:[15,16,16,14,1,1,30],T:[31,4,4,4,4,4,4],U:[17,17,17,17,17,17,14],V:[17,17,17,17,17,10,4],W:[17,17,17,21,21,27,17],X:[17,17,10,4,10,17,17],Y:[17,17,10,4,4,4,4],Z:[31,1,2,4,8,16,31],0:[14,17,19,21,25,17,14],1:[4,12,4,4,4,4,14],2:[14,17,1,6,8,16,31],3:[30,1,1,14,1,1,30]," ":[0,0,0,0,0,0,0]};
@@ -254,18 +257,26 @@ function tururu(ac,salida,t0){
   voz.start(t0);voz.stop(t0+FIN+CAIDA*2);
 }
 let audio=null,sonadas=0,ultima=null,callarHasta=0,espera=0,mudo=false;
-try{mudo=localStorage.getItem("mudo")==="1"}catch{}
+// Clave nueva: con la anterior ("mudo") el primer toque a la bocina guardaba silencio por error.
+try{mudo=localStorage.getItem("sonido")==="no";localStorage.removeItem("mudo")}catch{}
 const boton=document.querySelector(".sonido");
+const seOye=()=>!mudo&&audio?.state==="running";
 function sonar(k,forzar){
   clearTimeout(espera);
-  if(!k||(k===ultima&&!forzar))return;
-  ultima=k;
-  if(mudo||!audio||document.hidden)return;
-  audio.resume().then(()=>{tururu(audio,audio.destination,audio.currentTime+.03);sonadas++});
+  if(!k||(k===ultima&&!forzar)||mudo||!audio||document.hidden)return;
+  ultima=k;const pedido=performance.now();
+  audio.resume().then(()=>{
+    if(mudo||performance.now()-pedido>1500){ultima=null;return}   // el permiso llegó tarde: ya no viene al caso
+    tururu(audio,audio.destination,audio.currentTime+.03);sonadas++;
+  });
 }
-// El navegador solo permite sonido después del primer toque en la página.
-const activar=()=>{if(!audio){const A=window.AudioContext||window.webkitAudioContext;if(A)audio=new A()}if(audio&&!mudo)audio.resume()};
-for(const e of ["pointerup","click","keydown"])addEventListener(e,activar,{capture:true,passive:true});
+// El navegador solo permite sonido después del primer toque en la página (bajar con el dedo o la rueda no cuenta).
+function activar(){
+  if(mudo)return;
+  if(!audio){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;audio=new A();audio.onstatechange=pintarBoton}
+  if(audio.state!=="running")audio.resume().then(()=>llegar(parada));
+}
+for(const e of ["pointerup","touchend","click","keydown"])addEventListener(e,ev=>{if(!boton.contains(ev.target))activar()},{capture:true,passive:true});
 document.querySelectorAll('a[href^="#"]').forEach(a=>{
   const k=a.hash.slice(1);
   if(document.getElementById(k)?.matches(".estacion"))a.addEventListener("click",()=>{callarHasta=performance.now()+1800;sonar(k,true)});
@@ -274,8 +285,21 @@ function llegar(k){                              // al bajar con el dedo suena c
   clearTimeout(espera);
   espera=setTimeout(()=>{if(performance.now()<callarHasta)return;k?sonar(k):ultima=null},450);
 }
-function pintarBoton(){boton.setAttribute("aria-pressed",String(!mudo));boton.title=mudo?"Activar sonido":"Silenciar"}
-boton.addEventListener("click",()=>{mudo=!mudo;try{localStorage.setItem("mudo",mudo?"1":"0")}catch{}pintarBoton();if(!mudo){activar();sonar(actual||"prueba",true)}});
+function pintarBoton(){                          // tres estados: falta el primer toque, se oye, silenciado
+  const falta=!mudo&&!seOye();
+  boton.classList.toggle("falta",falta);
+  boton.setAttribute("aria-pressed",String(seOye()));
+  boton.setAttribute("aria-label",falta?"Activar sonido":"Sonido de llegada");
+  boton.title=seOye()?"Silenciar":"Activar sonido";
+}
+boton.addEventListener("click",()=>{
+  const callar=seOye();mudo=callar;
+  // en iPhone, quien pide el sonido con la bocina lo oye aunque traiga el modo silencio
+  if(navigator.audioSession)navigator.audioSession.type=callar?"auto":"playback";
+  try{localStorage.setItem("sonido",mudo?"no":"si")}catch{}
+  if(!mudo){callarHasta=performance.now()+1800;activar();sonar(actual||"prueba",true)}
+  pintarBoton();
+});
 pintarBoton();
 </script>
 </body>
